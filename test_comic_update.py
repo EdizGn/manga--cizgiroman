@@ -1,9 +1,13 @@
 import json
+import os
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime,timedelta,timezone
 from pathlib import Path
+from unittest import mock
 
+import comic_stores as c
 import comic_update as u
 from comic_stores import read_snapshot,write_json
 
@@ -27,6 +31,15 @@ class Merging(unittest.TestCase):
 
 
 class Sharing(unittest.TestCase):
+    def test_the_computer_leaves_the_stores_the_cloud_reads_to_the_cloud(self):
+        ago=lambda hours:(datetime.now(timezone.utc)-timedelta(hours=hours)).isoformat(timespec="seconds")
+        with tempfile.TemporaryDirectory() as folder:
+            def due(by,hours,where,status="ok"):
+                write_json(Path(folder)/"stores/bkm.json",snapshot(ago(hours),status)|{"by":by})
+                with mock.patch.dict(os.environ,{"GITHUB_ACTIONS":"true" if where=="cloud" else ""}):return c.due("bkm",20,Path(folder))
+            self.assertEqual([due("cloud",25,"pc"),due("cloud",36,"pc"),due("cloud",25,"cloud")],[False,True,True])
+            self.assertEqual([due("pc",25,"pc"),due("pc",10,"pc"),due("cloud",1,"pc","stale")],[True,False,True])
+
     def test_two_computers_exchange_snapshots_through_one_commit(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             root=Path(folder);run=lambda *a:subprocess.run(["git",*map(str,a)],check=True,capture_output=True)

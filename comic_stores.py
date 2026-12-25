@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import re
 import threading
@@ -35,6 +36,7 @@ ROOT=Path(__file__).resolve().parent
 DATA=ROOT/"data/comics"
 USER_AGENT="Mozilla/5.0 (compatible; comic-price-research; honours robots.txt)"
 TTL_HOURS=20
+CLOUD_GRACE=34
 # A scan that suddenly finds far fewer products than the previous one is a broken page or
 # a block, not a sold-out store. The previous snapshot is kept and marked stale instead.
 MIN_KEEP=0.6
@@ -434,10 +436,19 @@ def carry_stock(previous,records):
     return records
 
 
+def reader():
+    """Who is scanning: GitHub's servers or this computer."""
+    return "cloud" if os.environ.get("GITHUB_ACTIONS")=="true" else "pc"
+
+
 def due(store,hours,data=DATA):
-    """Whether a store still needs a scan: none yet, a refused one, or one older than this."""
+    """Whether a store still needs a scan: none yet, a refused one, or one older than this.
+
+    The computer leaves a store that the cloud can read to the cloud, and steps in only when
+    the cloud has missed its daily scan."""
     snapshot=read_snapshot(store,data)
     if not snapshot or snapshot["status"]!="ok":return True
+    if snapshot.get("by")=="cloud" and reader()=="pc":hours=max(hours,CLOUD_GRACE)
     return snapshot["checked_at"]<datetime.fromtimestamp(time.time()-hours*3600,timezone.utc).isoformat(timespec="seconds")
 
 
@@ -475,7 +486,7 @@ def scan_store(store,data=DATA,ttl_hours=TTL_HOURS,max_pages=None):
         records=carry_stock(previous,list(records.values()))
         if max_pages is None and not accept(previous,records):
             raise ValueError(f"Only {len(records)} products, previous scan had {len(previous['items'])}")
-        result={"store":store,"name":config["name"],"status":"ok",
+        result={"store":store,"name":config["name"],"status":"ok","by":reader(),
             "checked_at":min((r["checked_at"] for r in records),default=now()),"lists":lists,"items":records}  # cached pages keep their age
     except (PermissionError,ConnectionError,ValueError,ImportError,httpx.HTTPError) as error:
         result=(previous or {"store":store,"name":config["name"],"checked_at":None,"lists":[],"items":[]})|{
