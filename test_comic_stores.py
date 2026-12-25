@@ -71,6 +71,41 @@ class Parsers(unittest.TestCase):
         self.assertEqual(items[0]["discount"],32);self.assertEqual(list(c.STORES)[:2],["dr","edessa"])
 
 
+    def test_dr_reads_the_whole_title_and_the_language_of_a_card(self):
+        card='<div class="js-prd-item" data-prd-lang="{0}"><h3><a href="/kitap/{1}/urunno={1}" title="Batman: Hush: DC Compact Comics Edition">Batman: Hush: DC Com...</a></h3><span class="prd-price">10,00 TL</span></div>'
+        html='<div class="js-facet-product-list">'+card.format("İngilizce",1)+card.format("Türkçe",2)+card.format("",3)+"</div>"
+        items,_,_=c.parse_dr(html,"https://s")
+        self.assertEqual([i.get("language") for i in items],["en","tr",None])
+        self.assertEqual({i["title"] for i in items},{"Batman: Hush: DC Compact Comics Edition"})
+        # The list's own language wins; without one the card decides.
+        class Pages:
+            host="s"
+            def get(self,url):return html,0
+        for given,wanted in ((None,["en","tr",None]),("en",["en"]*3)):
+            rows,_=c.scan_list(Pages(),c.STORES["dr"]|{"base":"https://s"},"/x",given)
+            self.assertEqual([r["language"] for r in rows],wanted)
+        self.assertTrue(any("foreign-languages/graphic-novel" in path for path,_ in c.STORES["dr"]["lists"]))
+
+    def test_dr_product_page_is_sold_out_when_it_offers_a_notice(self):
+        data='<script type="application/ld+json">{"@type":"Product","gtin13":"9781779527264","offers":{"availability":"https://schema.org/InStock","price":"1123.20"}}</script>'
+        states=[c.parse_product(data+f"<button> {text} </button>","dr")["stock"] for text in ("Stoğa Gelince Haber Ver","Stokta Yok","Sepete Ekle")]
+        self.assertEqual(states,["out","out","in"])
+
+    def test_an_isbn_is_read_once_and_kept_by_later_scans(self):
+        page='<p>ISBN 9781779527264</p>';asked=[]
+        class Pages:
+            def __enter__(self):return self
+            def __exit__(self,*_):pass
+            def get(self,url):asked.append(url);return ("<p></p>" if url=="b" else page),1e9
+        rows=[c.item(u,u,stock=s) for u,s in (("a","out"),("b","in"),("tr","in"),("other","in"))]
+        catalog={"series":[{"language":l,"books":[{"offers":[{"store":"dr","url":u} for u in urls]}]} for l,urls in (("en",["a","b"]),("tr",["tr"]))]}
+        with tempfile.TemporaryDirectory() as folder,mock.patch.object(c,"fetcher",lambda *_:Pages()):
+            c.write_json(c.snapshot_path("dr",folder),{"items":rows})
+            first=c.read_isbns("dr",catalog,folder);again=c.read_isbns("dr",catalog,folder);saved=c.read_snapshot("dr",folder)
+        self.assertEqual((asked,first["read"],first["found"],again["read"]),(["b","a"],2,1,0))
+        fresh=c.carry_stock(saved,[c.item(u,u,stock="in") for u in ("a","b","tr")])
+        self.assertEqual([(r["isbn"],bool(r.get("isbn_at")),r["stock"]) for r in fresh],[("9781779527264",True,"in"),(None,True,"in"),(None,False,"in")])
+
     def test_ikas_states_exact_stock_and_the_reduced_price(self):
         def product(slug,stock,reduced,barcode="9786259099842"):
             return {"name":slug,"brand":{"name":"Arkabahçe"},"metaData":{"slug":slug},"variants":[{"barcodeList":[barcode],"sku":"",

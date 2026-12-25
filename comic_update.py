@@ -22,7 +22,7 @@ from pathlib import Path
 import comic_authors
 import comic_catalog
 from comic_site import add_comics
-from comic_stores import DATA,ROOT,STORES,carry_stock,due,in_parallel,read_snapshot,read_stock,scan_store,snapshot_path,write_json
+from comic_stores import DATA,ROOT,STORES,carry_stock,due,in_parallel,read_isbns,read_snapshot,read_stock,scan_store,snapshot_path,without_isbn,write_json
 
 BRANCH="data"
 # Commits on the data branch never carry the name or address of the person running this.
@@ -89,11 +89,15 @@ def push(repo,data):
             return commit
 
 
-def refresh(data=DATA,hours=20,stock_pages=100,author_seconds=300):
+def refresh(data=DATA,hours=20,stock_pages=100,author_seconds=300,isbn_pages=40):
     """Read the stores that are due, then writers and hidden stock states; write the catalogue."""
     names=[s for s in STORES if due(s,hours,data)]
     print("Okunacak mağazalar: "+(", ".join(names) or "yok, hepsi güncel"),flush=True)
     if names:in_parallel(lambda s:scan_store(s,data,ttl_hours=hours),names)
+    if isbn_pages:
+        catalog=comic_catalog.build(data)
+        bare=[s for s in STORES if without_isbn(s,catalog,read_snapshot(s,data))]
+        for result in in_parallel(lambda s:read_isbns(s,catalog,data,isbn_pages),bare):print(json.dumps(result,ensure_ascii=False),flush=True)
     comic_authors.update(data,seconds=author_seconds)
     catalog=comic_catalog.build(data);write_json(Path(data)/"catalog.json",catalog)
     hidden=[s for s in STORES if any(o["store"]==s and o["stock"]=="unknown" for e in catalog["series"] for b in e["books"] for o in b["offers"])]

@@ -26,6 +26,9 @@ from comic_stores import DATA,ROOT,STORES,now,read_snapshot,write_json
 RULES=ROOT/"comic_rules.json"
 MANGA=ROOT/"data/exports/series_updates.json"
 MAX_AGE_DAYS=3
+TURKISH_ISBN=("978605","978975","978625","978994")
+# Names under which single stores list a well-known house.
+SPELLINGS={"marvell":"Marvel Comics","dark horse comics u s":"Dark Horse Comics","idea and design works":"IDW Publishing","boom studio":"BOOM! Studios"}
 FOLD=str.maketrans({"ı":"i","İ":"i","ş":"s","Ş":"s","ğ":"g","Ğ":"g","ç":"c","Ç":"c","ö":"o","Ö":"o","ü":"u","Ü":"u"})
 
 
@@ -157,6 +160,7 @@ class Rules:
         raw=json.loads(Path(path).read_text(encoding="utf-8"))
         self.publishers={norm(x) for x in raw["publishers_en"]}
         self.turkish={imprint(x) for x in raw["turkish_comic_publishers"]}
+        self.distributors={norm(x) for x in raw["distributors_en"]}
         self.deny_publishers={norm(x) for x in raw["deny_publishers"]}
         self.deny_titles=[norm(x) for x in raw["deny_titles"]]
         self.exact={norm(x) for x in raw["franchise_exact_only"]}
@@ -188,9 +192,12 @@ class Rules:
         if any(has_phrase(title,x) for x in self.deny_titles):return False,"not_a_comic_book"
         if self.is_manga(record):return False,"manga_series"
         if self.english(record["publisher"]):return True,"american_publisher"
-        if record["language"]=="en":return False,"other_foreign_publisher"
+        named=any(has_phrase(title,x) for x in self.franchises) or norm(record["parsed"]["series"]) in self.exact
+        if record["language"]=="en":
+            # Some stores print a distributor or a shelf name; then the title has to name an American comic.
+            return (True,"franchise") if named and publisher in self.distributors else (False,"other_foreign_publisher")
         if imprint(record["publisher"]) not in self.turkish:return False,"other_publisher"
-        if any(has_phrase(title,x) for x in self.franchises) or norm(record["parsed"]["series"]) in self.exact:return True,"franchise"
+        if named:return True,"franchise"
         names=[norm(a) for a in record["authors"]]
         if any(n in self.writers for n in names[:2]):return True,"american_writer"
         return False,"not_american"
@@ -211,11 +218,14 @@ def load_records(data=DATA,rules=None):
         for row in snapshot["items"]:
             record=row|{"store":store,"parsed":parse_title(row["title"])}
             if norm(row["publisher"] or "")=="diger markalar":record["publisher"]=None  # "Other brands" shelf
+            record["publisher"]=SPELLINGS.get(norm(record["publisher"] or ""),record["publisher"])
             isbn=row["isbn"] or ""
             language=row.get("language")
             if language is None:
-                language="tr" if isbn.startswith(("978605","978975","978625","978994")) else (
+                language="tr" if isbn.startswith(TURKISH_ISBN) else (
                     "en" if isbn.startswith(("9780","9781","9798")) or rules.english(row["publisher"]) else "tr")
+            # Some Turkish editions stand among the English books of a store.
+            if language=="en" and imprint(record["publisher"]) in rules.turkish and (isbn.startswith(TURKISH_ISBN) or store=="dr"):language="tr"
             record["language"]=language
             looked_up=(known.get(isbn) or {}).get("authors") or []
             record["authors"]=[a for a in looked_up if norm(a) not in rules.deny_authors] or [a for p in split_authors(row["author"]) for a in (

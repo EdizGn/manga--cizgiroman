@@ -44,7 +44,9 @@ MIN_KEEP=0.6
 # The page lists the stores in this order; at equal prices the earlier store comes first.
 STORES={
     "dr":{"name":"D&R","base":"https://www.dr.com.tr","kind":"dr","delay":1.5,
-        "lists":[("/kategori/kitap/cizgi-roman/grupno=00053?ShowNotForSale=false&SortOrder=1&SortType=4",None)]},
+        # Books in English stand in a section of their own, outside "Çizgi Roman".
+        "lists":[("/kategori/kitap/cizgi-roman/grupno=00053?ShowNotForSale=false&SortOrder=1&SortType=4",None),
+                 ("/kategori/kitap/foreign-languages/graphic-novel/grupno=01228?ShowNotForSale=false&SortOrder=1&SortType=4",None)]},
     # The ready-made pages of this shop can be a day old and hold only the first 20 products;
     # its own script loads the current list in the browser, so it is read in a browser.
     "edessa":{"name":"Edessa","base":"https://edessakitabevi.com","kind":"ikas","delay":1.5,
@@ -224,7 +226,9 @@ def parse_dr(html,base):
         if "stokta yok" in text or value is None:stock="out"
         elif "ön sipariş" in text:stock="preorder"
         else:stock="in"
-        items.append(item(urljoin(base,link["href"].split("?")[0]),link.get_text(),
+        # The visible title is cut after some 47 characters; the attribute holds all of it.
+        items.append(item(urljoin(base,link["href"].split("?")[0]),link.get("title") or link.get_text(),
+            language={"ingilizce":"en","türkçe":"tr"}.get(folded(card.get("data-prd-lang") or "").strip()),
             publisher=clean(publisher.get_text()) if publisher else None,author=clean(author.get_text()) if author else None,
             price=value,list_price=money(old.get_text()) if old else None,discount=int(rate[1]) if rate and int(rate[1]) else None,stock=stock,
             image=(image.get("data-src") or image.get("src")) if image else None))
@@ -393,7 +397,7 @@ def scan_list(fetch,config,path,language,max_pages=None):
     found={}
     def add(rows,read):
         stamp=datetime.fromtimestamp(read,timezone.utc).isoformat(timespec="seconds")
-        for row in rows:found.setdefault(row["url"],row|{"language":language,"checked_at":stamp})
+        for row in rows:found.setdefault(row["url"],row|{"language":language or row.get("language"),"checked_at":stamp})
     add(first,read)
     for page in range(2,pages+1):
         html,read=fetch.get(page_url(config,path,page))
@@ -428,11 +432,12 @@ def accept(previous,records):
 
 
 def carry_stock(previous,records):
-    """Keep the stock read from product pages when the listing itself does not state it."""
-    known={r["url"]:r for r in (previous or {}).get("items",[]) if r.get("stock_at")}
+    """Keep the stock and ISBN read from product pages when the listing itself does not state them."""
+    known={r["url"]:r for r in (previous or {}).get("items",[]) if r.get("stock_at") or r.get("isbn_at")}
     for r in records:
         old=known.get(r["url"])
-        if old and r["stock"]=="unknown":r.update(stock=old["stock"],stock_at=old["stock_at"])
+        if old and old.get("stock_at") and r["stock"]=="unknown":r.update(stock=old["stock"],stock_at=old["stock_at"])
+        if old and old.get("isbn_at") and not r["isbn"]:r.update(isbn=old["isbn"],isbn_at=old["isbn_at"])
     return records
 
 
@@ -471,6 +476,29 @@ def read_stock(store,data=DATA,limit=100):
             row.update(stock=page["stock"],price=page["price"] or row["price"],stock_at=stamp,checked_at=max(stamp,row["checked_at"]));read+=1
             write_json(snapshot_path(store,data),snapshot)
     return {"store":store,"wanted":len(rows),"read":read,"in_stock":sum(r["stock"]=="in" for r in rows),"error":error}
+
+
+def without_isbn(store,catalog,snapshot):
+    """Catalogued English books whose listing hides the ISBN, those in stock first.
+
+    Shops that ask for half a minute between pages are left out; their books are matched by title."""
+    if STORES[store]["delay"]>10:return []
+    wanted={o["url"] for s in catalog["series"] if s["language"]=="en" for b in s["books"] for o in b["offers"] if o["store"]==store}
+    return sorted((r for r in (snapshot or {"items":[]})["items"] if r["url"] in wanted and not r["isbn"] and not r.get("isbn_at")),key=lambda r:r["stock"]!="in")
+
+
+def read_isbns(store,catalog,data=DATA,limit=150):
+    """Read the ISBN of English books once from their product pages; it never changes afterwards."""
+    snapshot=read_snapshot(store,data);rows=without_isbn(store,catalog,snapshot);read=0;error=None
+    with fetcher(store,data) as fetch:
+        for row in rows[:limit]:
+            try:html,at=fetch.get(row["url"])
+            except PermissionError as refused:error=str(refused);break
+            except (ConnectionError,ValueError,httpx.HTTPError) as failure:error=str(failure)[:150];continue
+            row.update(isbn=parse_product(html,STORES[store]["kind"])["isbn"],isbn_at=datetime.fromtimestamp(at,timezone.utc).isoformat(timespec="seconds"));read+=1
+            if read%25==0:write_json(snapshot_path(store,data),snapshot)
+    if read:write_json(snapshot_path(store,data),snapshot)
+    return {"store":store,"without_isbn":len(rows),"read":read,"found":sum(bool(r["isbn"]) for r in rows),"error":error}
 
 
 def scan_store(store,data=DATA,ttl_hours=TTL_HOURS,max_pages=None):
@@ -544,6 +572,8 @@ def parse_product(html,kind):
                 result["stock"]={"instock":"in","limitedavailability":"in","preorder":"preorder"}.get(state,"out")
                 result["price"]=money(str(offer.get("price") or offer.get("lowPrice") or ""))
             result["isbn"]=result["isbn"] or find_isbn(str(node.get("isbn") or ""),str(node.get("gtin13") or ""),str(node.get("sku") or ""))
+    # D&R's structured data also calls sold-out books "InStock"; the button tells the truth.
+    if kind=="dr" and any(re.search("stoğa gelince haber ver|stokta yok",folded(b.get_text(" "))) for b in soup.select("button,a")):result["stock"]="out"
     result["isbn"]=result["isbn"] or find_isbn(soup.get_text(" "))
     return result
 

@@ -190,8 +190,21 @@ class Selection(unittest.TestCase):
         for title,fields in [("Tex Willer Sayı 42",{}),("İblis Keser 13. Cilt",{}),("Hababam Sınıfı",{}),
                              ("Batman Boyama Kitabı",{}),("Batman ve Dostları",{"publisher":"Parıltı Yayınları"}),
                              ("Berserk Volume 1",{"publisher":"Dark Horse Manga","language":"en"}),
-                             ("Lucky Luke 1",{"publisher":"Cinebook, Ltd","language":"en"})]:
+                             ("Lucky Luke 1",{"publisher":"Cinebook, Ltd","language":"en"}),("Berserk Deluxe Volume 10",{"publisher":"Dark Horse Comics,U.S.","language":"en"})]:
             self.assertFalse(self.decide(title,**fields)[0],title)
+
+    def test_a_distributor_name_needs_an_american_title(self):
+        for title,publisher,wanted in [("Thor: Son of Asgard","Benjamin R. Miller",True),("Absolute Sandman: Volume 1","Random House",True),
+                ("Blue Period 6","Random House",False),("The Invincible Kingdom","Random House",False),("Marvel The Avengers The Ultimate Character Guide","Dorling Kindersley Publisher",False),
+                ("Secret Invasion","Panini - Marvel",True),("Deadpool: Samurai Vol. 1","Viz Media, Subs. of Shogakukan Inc",False)]:
+            self.assertEqual(self.decide(title,publisher=publisher,language="en")[0],wanted,title)
+
+    def test_turkish_editions_among_the_english_books_of_a_store(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def language(store,**row):
+                k.write_json(Path(folder)/f"stores/{store}.json",{"status":"ok","items":[{"url":"u","title":"Wolverine Cilt - 2","publisher":"Presstij Kitap","author":None,"isbn":None,"language":"en"}|row]})
+                return next(r for r in k.load_records(Path(folder),self.rules)[0] if r["store"]==store)["language"]
+            self.assertEqual([language("dr"),language("arkabahce",isbn="9786259000001"),language("dr",publisher="Marvell"),language("arkabahce",isbn="9781302900003")],["tr","tr","en","en"])
 
     def test_short_publisher_names_are_the_same_house(self):
         self.assertEqual({k.imprint(x) for x in ("Arkabahçe","ARKA BAHÇE YAYINCILIK","Arka Bahçe Yayıncılık")},{"arkabahce"})

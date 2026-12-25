@@ -75,7 +75,37 @@
   "tko studios",
   "bad idea",
   "opus comics",
-  "american mythology"
+  "american mythology",
+  "panini marvel",
+  "licensed publishing",
+  "idea and design works",
+  "cartoon books"
+ ],
+ "distributors_en": [
+  "genel",
+  "random house",
+  "random house usa inc",
+  "penguin books ltd",
+  "penguin classic",
+  "penguin classics",
+  "benjamin r miller",
+  "alfred patrick",
+  "alan cord",
+  "stewart tabori and chang",
+  "gallery",
+  "gallery 13",
+  "etch clarion books",
+  "cafe city yayinlari",
+  "beta byou",
+  "marti yayinlari",
+  "panini",
+  "panini publishing ltd",
+  "titan books ltd",
+  "scholastic",
+  "scholastic us",
+  "scholastic graphix",
+  "bantam",
+  "bantam press"
  ],
  "deny_publishers": [
   "viz",
@@ -592,6 +622,12 @@
   "baskabiryer",
   "urfa da",
   "minik gotham",
+  "berserk",
+  "dur an ki",
+  "satoshi kon",
+  "vampire hunter d",
+  "the invincible kingdom",
+  "all the boys i ve loved before",
   "super kahraman kediler"
  ]
 }
