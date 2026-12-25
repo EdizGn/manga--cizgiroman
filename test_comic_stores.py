@@ -27,6 +27,11 @@ class Prices(unittest.TestCase):
 
 
 class Parsers(unittest.TestCase):
+    def test_ideasoft_product_page(self):
+        html="""<div class="product-detail"></div><div class="product-price-new">605,00 TL</div><meta itemprop='price' content="605.00" />
+            <script>x={sku: "9781595828750",quantity: 0,salePrice: 605}</script>"""
+        self.assertEqual(c.parse_product(html,"ideasoft"),{"isbn":"9781595828750","price":605.0,"stock":"out","author":None})
+
     def test_ideasoft_stock_states(self):
         card='<div class="showcase"><div class="showcase-brand"><a>Dc Comics</a></div><div class="showcase-title"><a href="/urun/{0}?x=1">{0}</a></div><div class="showcase-price-new">{1}</div>{2}</div>'
         html=(card.format("a","990,00 TL",'<a class="add-to-cart-button">Sepete Ekle</a>')
@@ -59,10 +64,11 @@ class Parsers(unittest.TestCase):
         self.assertEqual(read("Vampirella Strikes"," 9781606904312 | Vampirella Strikes | Dynamite Comics  ","Dynamite Comics"),("Vampirella Strikes",None))
 
     def test_dr_uses_the_basket_price_and_detects_sold_out(self):
-        card='<div class="js-prd-item"><h3><a href="/kitap/a/urunno={0}">T</a></h3>{1}</div>'
+        card='<div class="js-prd-item" data-gtm=\'{{"item_name": "T","discount_rate":32,"price": "1"}}\'><h3><a href="/kitap/a/urunno={0}">T</a></h3>{1}</div>'
         html='<div class="js-facet-product-list">'+card.format(1,'<div class="campaign-price"><span class="campaign-price-old">410,00 TL</span><span>257,89 TL</span></div>')+card.format(2,"Stokta Yok")+"</div>"
         items,_,_=c.parse_dr(html,"https://s")
         self.assertEqual([(i["price"],i["list_price"],i["stock"]) for i in items],[(257.89,410.0,"in"),(None,None,"out")])
+        self.assertEqual(items[0]["discount"],32);self.assertEqual(list(c.STORES)[:2],["dr","edessa"])
 
 
     def test_ikas_states_exact_stock_and_the_reduced_price(self):

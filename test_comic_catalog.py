@@ -118,6 +118,23 @@ class Joining(unittest.TestCase):
         self.assertEqual(len(k.join_books([rec("Saga Cilt 2",price=300.0),rec("Saga Sayı 2",store="dr",price=280.0)])),1)
         self.assertEqual(len(k.join_books([rec("Monstress Volume 1",price=549.0),rec("Monstress Book One",store="dr",price=2749.0)])),2)
 
+    def test_a_run_that_changes_writer_every_volume_stays_one_series(self):
+        first=[rec(f"Avenging Spider-Man Cilt {n}",["Zeb Wells"]) for n in (1,2,3,4)]
+        rest=[rec("Avenging Spider-Man Cilt 7",["Rob Williams"]),rec("Avenging Spider-Man Cilt 6",["Cullen Bunn"]),rec("Avenging Spider-Man Cilt 5",["Kelly Sue DeConnick"])]
+        nameless=[rec(f"Avenging Spider-Man Cilt 0{n} - T{n}xx",store="gerekliseyler") for n in (2,6)]
+        groups=k.cluster(first+rest+nameless)
+        self.assertEqual(len(groups),1);self.assertEqual(len(k.join_books(groups[0])),7)
+        # A new writer who starts again at 1 is a new series.
+        self.assertEqual(len(k.cluster(first+[rec(f"Avenging Spider-Man Cilt {n} - Y{n}xx",["Dan Slott"]) for n in (1,2)])),2)
+        self.assertEqual(k.parse_title("Star Wars: Direniş Çağı - Rey (Kapak değişebilir)")["title"],"Star Wars: Direniş Çağı - Rey")
+
+    def test_writer_and_artist_credits_do_not_split_a_short_run(self):
+        air=[rec("Air 1",["G. Willow Wilson"]),rec("Air 2",["M. K. Perker"])]
+        self.assertEqual(len(k.cluster(air)),1)
+        self.assertEqual(len(k.cluster(air+[rec("Air 2 - Y2xx",["Kurt Busiek"])])),3)
+        self.assertEqual(len(k.cluster([rec("Air 1",["G. Willow Wilson"]),rec("Air 9",["M. K. Perker"])])),2)
+        self.assertEqual(len(k.cluster([rec("Thor Vol. 1",["Jason Aaron"],language="en"),rec("Thor Vol. 2",["Donny Cates"],language="en")])),2)
+
     def test_isbn_follows_the_volume_title(self):
         rows=[rec("Captain America 2: Maria Hill'in Mahkemesi",isbn="9786050000016"),rec("Captain America Steve Rogers Cilt 2 - Maria Hill’in Mahkemesi",store="dr"),
               rec("Captain America 3: Maria Hill'in Mahkemesi",store="dr"),rec("Thor 2: Maria Hill'in Mahkemesi",store="dr"),

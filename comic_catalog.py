@@ -53,7 +53,7 @@ BARE=re.compile(r"^(?P<name>.*?[^\W\d].*?)(?:\s*[-–#:/]?\s+#?|\s*[-–#]\s*)(?
 # "Quicksilver: No Surrender (Quicksilver: No Surrender (2018))" repeats the series with its year.
 REPEAT=re.compile(r"\s*\((?:[^()]*\((?:19|20)\d\d\)?\)?|(?:19|20)\d\d)\)?\s*$")
 NOT_VOLUMES=re.compile(r"(?i)\b(?:x-?men|spider-?man|batman)\s*['’]?\s*(?:66|89|92|94|97)\b|\bnew 52\b|\bearth\s*\d+|\bdünya\s*\d+|\barea 51\b|\bdistrict \d+|\bagent 47\b|\b[a-z]+ of \d+\b|\b\d+\s*(?:years|yıl|days|gün|nights|gece)\b")
-EDITION=re.compile(r"(?i)\(\s*(?:çizgi roman|kuşe|ana kapak|graphic novel|new|yeni|deluxe|special|ciltli|sert kapak|[a-z] kapak|varyant|variant|özel)[^)]*\)|\[[^\]]*\]|\b(?:new printing|(?:dm )?variant(?: cover)?|varyant(?: kapak)?|dükkan özel(?: kapak)?|özel kapak|[a-d] kapak|alternatif kapak|sert kapak|karton kapak|ana kapak|kuşe(?: kağıt)?|ciltli|şömizli|hardcover|paperback|softcover|hc|tpb|tp|sc)\b")
+EDITION=re.compile(r"(?i)\(\s*(?:çizgi roman|kapak değişebilir|kuşe|ana kapak|graphic novel|new|yeni|deluxe|special|ciltli|sert kapak|[a-z] kapak|varyant|variant|özel)[^)]*\)|\[[^\]]*\]|\b(?:new printing|(?:dm )?variant(?: cover)?|varyant(?: kapak)?|dükkan özel(?: kapak)?|özel kapak|[a-d] kapak|alternatif kapak|sert kapak|karton kapak|ana kapak|kuşe(?: kağıt)?|ciltli|şömizli|hardcover|paperback|softcover|hc|tpb|tp|sc)\b")
 HARD=re.compile(r"(?i)\b(?:hc|hardcover|ciltli|sert kapak|deluxe|omnibus)\b")
 SPECIAL_COVER=re.compile(r"(?i)varyant|variant|özel kapak|dükkan özel|\b[b-d] kapak|alternatif kapak")
 SETS=re.compile(r"(?i)\b(?:set(?:i|li)?|box set|boxed set|takım|kutulu|slipcase)\b|\b\d+\s*(?:kitap|cilt)\s*(?:set|takım|bir arada)|\b\d+\s*[-–]\s*\d+\.?\s*(?:cilt|sayı|kitap)|\bcilt(?:ler)?\s*\d+\s*[-–]\s*\d+")
@@ -63,7 +63,7 @@ BY_WRITER=re.compile(r"(?i)\s+by\s+(?=[A-Z])[^:,(]*$")
 
 
 def tidy(text):
-    return re.sub(r"\s+"," ",text).strip(" \t-–:;,./|#(")
+    return re.sub(r"\s+"," ",text.replace("\\'","'")).strip(" \t-–:;,./|#(")
 
 
 def parse_title(raw):
@@ -101,7 +101,7 @@ def parse_title(raw):
         else:
             parts=re.split(r"\s[-–/]\s",plain,maxsplit=1)
             if len(parts)==2 and len(norm(parts[0]))>=3:name,rest=tidy(parts[0]),tidy(parts[1])
-    return {"title":plain,"series":BY_WRITER.sub("",name) or name,"volume":volume,"subtitle":rest,"flags":flags}
+    return {"title":plain,"series":BY_WRITER.sub("",name).rstrip(" &") or name,"volume":volume,"subtitle":rest,"flags":flags}
 
 
 def series_key(name):
@@ -210,6 +210,7 @@ def load_records(data=DATA,rules=None):
             "checked_at":snapshot.get("checked_at"),"error":snapshot.get("error"),"products":len(snapshot["items"])}
         for row in snapshot["items"]:
             record=row|{"store":store,"parsed":parse_title(row["title"])}
+            if norm(row["publisher"] or "")=="diger markalar":record["publisher"]=None  # "Other brands" shelf
             isbn=row["isbn"] or ""
             language=row.get("language")
             if language is None:
@@ -269,7 +270,7 @@ def share_volume_isbns(records):
     index=defaultdict(list)
     for r in records:
         title=series_key(r["parsed"]["subtitle"])
-        if r["parsed"]["volume"] is not None and len(title)>=8 and "rebirth" not in title and r["publisher"]:
+        if r["parsed"]["volume"] is not None and len(title)>=6 and "rebirth" not in title and r["publisher"]:
             index[(r["language"],imprint(r["publisher"]),r["parsed"]["volume"],title)].append(r)
     for rows in index.values():
         known={r["isbn"] for r in rows if r["isbn"]}
@@ -397,7 +398,25 @@ def continues(run,group):
     if own&other and conflict(run,group,strict=True):return False
     if own&other and len(own&other)*2>len(other):return True
     inside=all(min(own)<n<max(own) for n in other) or max(other)==min(own)-1
+    # "Avenging Spider-Man" 1-4 by one writer, 5 by the next.
+    inside=inside or other==set(range(max(own)+1,max(own)+1+len(other)))
     return not own&other and (inside or (len(other)>=3 and min(other)>min(own) and min(other)<=max(own)+2))
+
+
+def join_split_numbering(groups):
+    """Turkish listings credit the writer of one volume and the artist of the next. When one
+    publisher's runs of one name never share a number and together fill a sequence, they are one
+    series: 'Air' 1 and 2, or 'Conan' 1-50. American series restart too often for this."""
+    houses=defaultdict(list)
+    for g in groups:
+        if numbers(g) and house(g) and all(r["language"]=="tr" for r in g):houses[house(g)].append(g)
+    for runs in houses.values():
+        union=set().union(*(numbers(g) for g in runs))
+        if len(runs)<2 or len(union)<sum(len(numbers(g)) for g in runs) or len(union)<0.6*(max(union)-min(union)+1):continue
+        home=max(runs,key=len)
+        for g in runs:
+            if g is not home:home.extend(g);groups=[x for x in groups if x is not g]
+    return groups
 
 
 def same_series_name(records):
@@ -463,7 +482,15 @@ def cluster(records):
         home=next((m for m in merged if continues(m,group)),None)
         if home is None:merged.append(list(group))
         else:home.extend(group)
-    merged=join_one_shots(merged)
+    # A joined volume can open the way for the next one: 1-4, then 5, then 6.
+    changed=True
+    while changed:
+        changed=False
+        for group in sorted((m for m in merged if numbers(m)),key=lambda m:min(numbers(m))):
+            home=next((m for m in merged if m is not group and len(numbers(m))>len(numbers(group)) and continues(m,group)),None)
+            if home is not None:
+                home.extend(group);merged=[m for m in merged if m is not group];changed=True;break
+    merged=join_one_shots(join_split_numbering(merged))
     numbered=[m for m in merged if numbers(m)];loose=[]
     for r in sorted(unknown,key=lambda r:r["parsed"]["volume"] is None):
         volume,title=r["parsed"]["volume"],series_key(r["parsed"]["title"])
@@ -534,8 +561,10 @@ def offer(record,fresh_after,stores):
     stale=(record.get("checked_at") or "")<fresh_after
     stock=record["stock"] if record.get("stock_at",fresh_after)>=fresh_after else "unknown"
     labels=[n for f,n in (("hard","Ciltli/özel baskı"),("variant","Farklı kapak")) if f in record["parsed"]["flags"]]
+    price,full=record["price"],record["list_price"]
+    discount=int(100*(1-price/full)+0.5) if price and full and full>price else record.get("discount") or 0
     return {"store":record["store"],"url":record["url"],"title":record["title"],"publisher":record["publisher"],"isbn":record["isbn"],
-            "price":record["price"],"list_price":record["list_price"],"stock":stock,"qty":record["qty"],
+            "price":price,"list_price":full,"discount":discount,"stock":stock,"qty":record["qty"],
             "checked_at":record.get("checked_at"),"stale":stale,"labels":labels}
 
 
@@ -575,7 +604,7 @@ def series_entry(language,records,fresh_after,stores):
     books=[]
     for (kind,value,*_),rows in join_books(records).items():
         offers=sorted((offer(r,fresh_after,stores) for r in rows),
-            key=lambda o:(STOCK_ORDER[o["stock"]],o["stale"],o["price"] is None,o["price"] or 0))
+            key=lambda o:(STOCK_ORDER[o["stock"]],o["stale"],o["price"] is None,o["price"] or 0,list(STORES).index(o["store"])))
         live=[o for o in offers if o["stock"]=="in" and o["price"] and not o["stale"]]
         subtitle=best_title(r["parsed"]["subtitle"] for r in rows)
         title=best_title(r["parsed"]["title"] for r in rows)

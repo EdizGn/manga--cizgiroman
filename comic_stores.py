@@ -39,7 +39,15 @@ TTL_HOURS=20
 # a block, not a sold-out store. The previous snapshot is kept and marked stale instead.
 MIN_KEEP=0.6
 
+# The page lists the stores in this order; at equal prices the earlier store comes first.
 STORES={
+    "dr":{"name":"D&R","base":"https://www.dr.com.tr","kind":"dr","delay":1.5,
+        "lists":[("/kategori/kitap/cizgi-roman/grupno=00053?ShowNotForSale=false&SortOrder=1&SortType=4",None)]},
+    # The ready-made pages of this shop can be a day old and hold only the first 20 products;
+    # its own script loads the current list in the browser, so it is read in a browser.
+    "edessa":{"name":"Edessa","base":"https://edessakitabevi.com","kind":"ikas","delay":1.5,
+        "images":"https://cdn.myikas.com/images/6590a04d-4226-46e4-9e8b-cf4ffa9f95d9",
+        "lists":[("/cizgi-roman",None)]},
     "gerekliseyler":{"name":"Gerekli Şeyler","base":"https://www.gerekliseyler.com.tr","kind":"ideasoft","delay":31,
         "lists":[("/kategori/cizgi-roman-turkce-1","tr"),("/kategori/cizgi-roman-ingilizce","en")]},
     "arkabahce":{"name":"Arkabahçe","base":"https://www.arkabahce.com.tr","kind":"arkabahce","delay":1.5,
@@ -49,17 +57,10 @@ STORES={
         "lists":[("/cizgi-roman-1212-kitaplari",None)]},
     "kitapsepeti":{"name":"Kitapsepeti","base":"https://www.kitapsepeti.com","kind":"tsoft","delay":1.5,
         "lists":[("/cizgi-roman",None)]},
-    "dr":{"name":"D&R","base":"https://www.dr.com.tr","kind":"dr","delay":1.5,
-        "lists":[("/kategori/kitap/cizgi-roman/grupno=00053?ShowNotForSale=false&SortOrder=1&SortType=4",None)]},
     "kitapyurdu":{"name":"Kitapyurdu","base":"https://www.kitapyurdu.com","kind":"kitapyurdu","delay":1.5,
         "lists":[("/index.php?route=product/list&category_id=159&limit=100","tr"),
                  ("/index.php?route=product/list&category_id=373&limit=100","tr")]},
     "istanbulkitapcisi":{"name":"İstanbul Kitapçısı","base":"https://www.istanbulkitapcisi.com","kind":"tsoft","delay":1.5,
-        "lists":[("/cizgi-roman",None)]},
-    # The ready-made pages of this shop can be a day old and hold only the first 20 products;
-    # its own script loads the current list in the browser, so it is read in a browser.
-    "edessa":{"name":"Edessa","base":"https://edessakitabevi.com","kind":"ikas","delay":1.5,
-        "images":"https://cdn.myikas.com/images/6590a04d-4226-46e4-9e8b-cf4ffa9f95d9",
         "lists":[("/cizgi-roman",None)]},
     "homer":{"name":"Homer","base":"https://www.homerbooks.com","kind":"ideasoft","delay":31,
         "lists":[("/kategori/cizgi-roman-ve-manga",None)]},
@@ -108,7 +109,7 @@ def find_isbn(*texts):
 
 def item(url,title,**fields):
     record={"url":url,"title":clean(title),"publisher":None,"author":None,"isbn":None,"price":None,
-            "list_price":None,"stock":"unknown","qty":None,"image":None}
+            "list_price":None,"discount":None,"stock":"unknown","qty":None,"image":None}
     record.update({k:v for k,v in fields.items() if v is not None})
     return record
 
@@ -216,12 +217,14 @@ def parse_dr(html,base):
         old=card.select_one(".campaign-price-old, .prd-old-price")
         image=card.select_one(".product-img img")
         publisher,author=card.select_one(".prd-publisher"),card.select_one("a.who")
+        # The card states its discount rate, but the list price only on the product page.
+        rate=re.search(r'"discount_rate"\s*:\s*(\d{1,2})\b',card.get("data-gtm") or "")
         if "stokta yok" in text or value is None:stock="out"
         elif "ön sipariş" in text:stock="preorder"
         else:stock="in"
         items.append(item(urljoin(base,link["href"].split("?")[0]),link.get_text(),
             publisher=clean(publisher.get_text()) if publisher else None,author=clean(author.get_text()) if author else None,
-            price=value,list_price=money(old.get_text()) if old else None,stock=stock,
+            price=value,list_price=money(old.get_text()) if old else None,discount=int(rate[1]) if rate and int(rate[1]) else None,stock=stock,
             image=(image.get("data-src") or image.get("src")) if image else None))
     total=re.search(r"([\d.]+)\s+ürün listelenmektedir",soup.get_text(" ",strip=True))
     pages=[int(n) for n in re.findall(r"[?&](?:amp;)?Page=(\d+)",html)]
@@ -513,8 +516,8 @@ def parse_product(html,kind):
         code=soup.select_one("meta[itemprop='gtin13'],meta[itemprop='productID']")
         result["isbn"]=find_isbn(code["content"] if code else "",(re.search(r'sku: "([^"]+)"',html) or [""," "])[1])
         block=soup.select_one(".product-detail, #product-detail, .product-area") or soup
-        price=block.select_one(".product-price-new, .product-price")
-        result["price"]=money(price.get_text()) if price else None
+        price=block.select_one(".product-price-new, .product-price");stated=soup.select_one("meta[itemprop='price']")
+        result["price"]=money(stated["content"]) if stated and stated.get("content") else money(price.get_text()) if price else None
         quantity=re.search(r'quantity:\s*"?(-?[\d.]+)',html)
         if quantity:result["stock"]="in" if float(quantity[1])>0 else "out"
         return result
