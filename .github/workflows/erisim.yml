@@ -1,0 +1,29 @@
+name: Mağaza erişim denemesi
+
+# Her mağazadan yalnız ilk liste sayfasını okur ve sonucu bildirim olarak yazar.
+# Siteyi ve kayıtlı verileri değiştirmez. Actions sekmesinden elle de çalıştırılabilir.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/erisim.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  erisim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: |
+          (python comic_stores.py scan --max-pages 1 || true) | while IFS= read -r line; do
+            case "$line" in "{"*) echo "::notice::$line" ;; *) echo "$line" ;; esac
+          done
